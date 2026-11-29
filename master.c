@@ -6,7 +6,6 @@
 #include "config.h"
 //#endif
 
-#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -96,14 +95,63 @@ void orderHowMany(Data *data)
     TRACE0("[master] ordre how many\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - traiter le cas ensemble vide (pas de premier worker)
-    // - envoyer au premier worker ordre howmany (cf. master_worker.h)
-    // - recevoir accusé de réception venant du premier worker (cf. master_worker.h)
-    // - recevoir résultats (deux quantités) venant du premier worker
-    // - envoyer l'accusé de réception au client (cf. client_master.h)
-    // - envoyer les résultats au client
-    //END TODO
+    int ack, ret;
+
+    if (data->isEmpty) {
+        //Envoi de l'accusé récéption au client
+        ack = CM_ANSWER_HOW_MANY_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : l'accusé récéption n'a pas pu être envoyé au client");
+        
+
+        //Envoi des valeurs au client (val = 0 pour les deux)
+        int nb = 0;
+        ret = write(data->tube_m_vers_c, &nb, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être envoyée au client");
+
+        ret = write(data->tube_m_vers_c, &nb, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être envoyée au client");
+
+    }
+    else {
+
+        //Envoi de l'ordre au worker
+        ack = MW_ORDER_HOW_MANY;
+        ret = write(data->master_vers_racine, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : l'accusé récéption n'a pas pu être envoyé");
+
+        //Lecture de l'accusé récéption du worker
+        ret = read(data->racine_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : l'accusé récéption n'a pas pu être lu");
+        myassert(ack == MW_ANSWER_HOW_MANY, "Erreur orderHowMany : l'accusé récéption n'est pas la valeur attendue");
+
+
+        int distincts_elem;
+        int nb_elems;
+
+        //Lecture du nombre d'éléments
+        ret = read(data->racine_vers_master, &nb_elems, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être lue");
+
+        //Lecture du nombre d'éléments distincts
+        ret = read(data->racine_vers_master, &distincts_elem, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être lue");
+
+
+        //Envoi de l'accusé récéption au client
+        ack = CM_ANSWER_HOW_MANY_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : l'accusé récéption n'a pas pu être envoyé au client");
+
+        //Envoi du nombre d'éléments au client
+        ret = write(data->tube_m_vers_c, &nb_elems, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être envoyée au client");
+
+
+        //Envoi du nombre d'éléments distincts au client
+        ret = write(data->tube_m_vers_c, &distincts_elem, sizeof(int));
+        myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être envoyée au client");
+    }
 }
 
 
@@ -262,14 +310,44 @@ void orderSum(Data *data)
     TRACE0("[master] ordre somme\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - traiter le cas ensemble vide (pas de premier worker) : la somme est alors 0
-    // - envoyer au premier worker ordre sum (cf. master_worker.h)
-    // - recevoir accusé de réception venant du premier worker (cf. master_worker.h)
-    // - recevoir résultat (la somme) venant du premier worker
-    // - envoyer l'accusé de réception au client (cf. client_master.h)
-    // - envoyer le résultat au client
-    //END TODO
+    int ret, ack;
+
+    if (data->isEmpty) {
+        //Envoyé de l'accusé récéption au client
+        ack = CM_ANSWER_SUM_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderSum : l'accusé récéption n'a pas pu être envoyé au client");
+
+        //Envoyé de la valeur au client
+        float result = 0.0f;
+        ret = write(data->tube_m_vers_c, &result, sizeof(float));
+        myassert(ret != -1, "Erreur orderSum : la réponse n'a pas pu être envoyée");
+    }
+    else {
+        //Envoi de l'ordre au worker
+        ack = MW_ORDER_SUM;
+        ret = write(data->master_vers_racine, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderSum : l'ordre n'a pas pu être envoyé aux worker");
+
+        //Lecture de l'accusé récéption du worker
+        ret = read(data->racine_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderSum : l'accusé récéption des workers n'a pas pu être lu");
+
+        //Lecture du résultat
+        float sum;
+        ret = read(data->racine_vers_master, &sum, sizeof(float));
+        myassert(ret != -1, "Erreur orderSum : la valeur n'a pas pu être lue");
+        myassert(ack == MW_ANSWER_SUM, "Erreur orderSum : l'accusé récéption ne correspond pas");
+
+        //Envoyé de l'accusé récéption au client
+        ack = CM_ANSWER_SUM_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderSum : l'accusé récéption n'a pas pu être envoyé au client");
+
+        //Envoyé de la valeur au client
+        ret = write(data->tube_m_vers_c, &sum, sizeof(float));
+        myassert(ret != -1, "Erreur orderSum : la valeur n'a pas pu être envoyée au client");
+    }
 }
 
 /************************************************************************
