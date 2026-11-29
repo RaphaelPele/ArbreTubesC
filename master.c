@@ -188,20 +188,11 @@ void orderSum(Data *data)
  * insertion d'un élément
  ************************************************************************/
 
-//TODO voir si une fonction annexe commune à orderInsert et orderInsertMany est justifiée
 
-void orderInsert(Data *data)
-{
-    TRACE0("[master] ordre insertion\n");
-    myassert(data != NULL, "il faut l'environnement d'exécution");
-
-    int ret;
+void orderInsertAux(Data *data, float elt){
+int ret;
     
     int pid = -1;
-
-    float elt;
-    ret = read(data->tube_c_vers_m, &elt, sizeof(float));
-    myassert(ret != -1, "Erreur orderInsert : recuperation de l'element");
 
     if (data->isEmpty) {
         int RvM[2]; //file descriptor -> racine vers master
@@ -284,28 +275,35 @@ void orderInsert(Data *data)
     }
 
 
+}
+
+
+void orderInsert(Data *data)
+{
+    TRACE0("[master] ordre insertion\n");
+    myassert(data != NULL, "il faut l'environnement d'exécution");
+
+    float elt;
+
+    //Lecture de l'element a ajouter
+    int ret = read(data->tube_c_vers_m, &elt, sizeof(float));
+    myassert(ret != -1, "Erreur orderInsert : recuperation de l'element");
+    
+    //Fonction gerant l'insertion de l'element
+    orderInsertAux(data, elt);
+
     //Recepection de l'accusé reception
     int ack;
     ret = read(data->workers_vers_master, &ack, sizeof(int));
-    myassert(ack == MW_ORDER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
+    myassert(ack == MW_ANSWER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
+    myassert(ack != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
 
 
     //Envoi du succes de l'ajout au client
     int success = CM_ANSWER_INSERT_OK;
     ret = write(data->tube_m_vers_c, &success, sizeof(int));
-
-
-
-    //TODO
-    // - recevoir l'élément à insérer en provenance du client
-    // - si ensemble vide (pas de premier worker)
-    //       . créer le premier worker avec l'élément reçu du client
-    // - sinon
-    //       . envoyer au premier worker ordre insertion (cf. master_worker.h)
-    //       . envoyer au premier worker l'élément à insérer
-    // - recevoir accusé de réception venant du worker concerné (cf. master_worker.h)
-    // - envoyer l'accusé de réception au client (cf. client_master.h)
-    //END TODO
+    myassert(ret != -1, "Erreur orderInsert : l'accusé récéption n' pas pu être envoyé au client");
+    
 }
 
 
@@ -317,12 +315,39 @@ void orderInsertMany(Data *data)
     TRACE0("[master] ordre insertion tableau\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - recevoir le tableau d'éléments à insérer en provenance du client
-    // - pour chaque élément du tableau
-    //       . l'insérer selon l'algo vu dans orderInsert (penser à factoriser le code)
-    // - envoyer l'accusé de réception au client (cf. client_master.h)
-    //END TODO
+    int nbVal;
+    float* vals;
+
+    //Lecture du nombre de valeurs a ajouter
+    int ret = read(data->tube_c_vers_m, &nbVal, sizeof(int));
+    myassert(ret != -1, "Erreur orderInsertMany : lecture du nombre de valeurs");
+
+    vals = malloc(sizeof(float) * nbVal);
+    myassert(vals != NULL, "Erreur OrderInsertMany : le tableau n'a pas pu être alloué"); 
+
+    ret = read(data->tube_c_vers_m, vals, sizeof(float)*nbVal);
+    myassert(ret != -1, "Erreur orderManyInsert : lecture du tableau de valeurs");
+    myassert((int)sizeof(float)*nbVal == ret, "Erreur orderInsertMany : le tableau na pas pu être lu en entier");
+
+    for (int i = 0; i < nbVal; i++) {
+        orderInsertAux(data, vals[i]);
+
+        //Reception de l'accusé récéption pour chaque valeur ajoutée
+        int ack;
+        ret = read(data->workers_vers_master, &ack, sizeof(int));
+        myassert(ack == MW_ANSWER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
+        myassert(ack != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
+
+    }
+
+
+    //Envoi du succes de l'ajout au client
+    int success = CM_ANSWER_INSERT_MANY_OK;
+    ret = write(data->tube_m_vers_c, &success, sizeof(int));
+    myassert(ret != -1, "Erreur orderInsert : l'accusé récéption n' pas pu être envoyé au client");
+
+    free(vals);
+    
 }
 
 
