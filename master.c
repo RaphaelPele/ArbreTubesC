@@ -6,6 +6,7 @@
 #include "config.h"
 //#endif
 
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -114,16 +115,34 @@ void orderMinimum(Data *data)
     TRACE0("[master] ordre minimum\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - si ensemble vide (pas de premier worker)
-    //       . envoyer l'accusé de réception dédié au client (cf. client_master.h)
-    // - sinon
-    //       . envoyer au premier worker ordre minimum (cf. master_worker.h)
-    //       . recevoir accusé de réception venant du worker concerné (cf. master_worker.h)
-    //       . recevoir résultat (la valeur) venant du worker concerné
-    //       . envoyer l'accusé de réception au client (cf. client_master.h)
-    //       . envoyer le résultat au client
-    //END TODO
+    if (data->isEmpty) {
+        int ack = CM_ANSWER_MINIMUM_EMPTY;
+        int ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderMinimum : l'accusé récéption arbre vide n'a pas pu être envoyé");
+    }
+
+    else {
+        int order = MW_ORDER_MINIMUM;
+        int ret = write(data->master_vers_racine, &order, sizeof(int));
+        myassert(ret != -1, "Erreur orderMinimum : l'ordre n'a pas pu être envoyé");
+
+        int ack;
+        ret = read(data->workers_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderMinimum : l'accusé récéption n'a pas pu être lu");
+        myassert(ack == MW_ANSWER_MINIMUM, "Erreur orderMinimum : la valeur n'a pas pu être trouvée");
+
+        float elt;
+        ret = read(data->workers_vers_master, &elt, sizeof(float));
+        myassert(ret != -1, "Erreur orderMinimum : la valeur n'a pas pu être récupérée");
+
+        ack = CM_ANSWER_MINIMUM_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderMinimum : l'accusé récéption n'a pas pu être envoyé");
+
+        ret = write(data->tube_m_vers_c, &elt, sizeof(float));
+        myassert(ret != -1, "Erreur orderMinimum : l'accusé récéption n'a pas pu être envoyé");
+    }
+
 }
 
 
@@ -135,9 +154,37 @@ void orderMaximum(Data *data)
     TRACE0("[master] ordre maximum\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // cf. explications pour le minimum
-    //END TODO
+    if (data->isEmpty) {
+        int ack = CM_ANSWER_MAXIMUM_EMPTY;
+        int ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderMaximum : l'accusé récéption arbre vide n'a pas pu être envoyé");
+    }
+
+    else {
+        int order = MW_ORDER_MAXIMUM;
+        int ret = write(data->master_vers_racine, &order, sizeof(int));
+        myassert(ret != -1, "Erreur orderMaximum : l'ordre n'a pas pu être envoyé");
+
+
+        int ack;
+        ret = read(data->workers_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderMaximum : l'accusé récéption n'a pas pu être lu");
+        myassert(ack == MW_ANSWER_MAXIMUM, "Erreur orderMaximum : la valeur n'a pas pu être trouvée");
+
+
+        float elt;
+        ret = read(data->workers_vers_master, &elt, sizeof(float));
+        myassert(ret != -1, "Erreur orderMaximum : la valeur n'a pas pu être récupérée");
+
+
+        ack = CM_ANSWER_MAXIMUM_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderMaximum : l'accusé récéption n'a pas pu être envoyé");
+
+
+        ret = write(data->tube_m_vers_c, &elt, sizeof(float));
+        myassert(ret != -1, "Erreur orderMaximum : l'accusé récéption n'a pas pu être envoyé");
+    }
 }
 
 
@@ -149,21 +196,62 @@ void orderExist(Data *data)
     TRACE0("[master] ordre existence\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - recevoir l'élément à tester en provenance du client
-    // - si ensemble vide (pas de premier worker)
-    //       . envoyer l'accusé de réception dédié au client (cf. client_master.h)
-    // - sinon
-    //       . envoyer au premier worker ordre existence (cf. master_worker.h)
-    //       . envoyer au premier worker l'élément à tester
-    //       . recevoir accusé de réception venant du worker concerné (cf. master_worker.h)
-    //       . si élément non présent
-    //             . envoyer l'accusé de réception dédié au client (cf. client_master.h)
-    //       . sinon
-    //             . recevoir résultat (une quantité) venant du worker concerné
-    //             . envoyer l'accusé de réception au client (cf. client_master.h)
-    //             . envoyer le résultat au client
-    //END TODO
+    //Lecture de l'élément à tester
+    float elt;
+    int ret = read(data->tube_c_vers_m, &elt, sizeof(float));
+    myassert(ret != -1, "Erreur orderExist : la valeur envoyée par le client n'a pas pu être lue");
+
+
+    if (data->isEmpty) {
+        //Envoi de l'accusé récéption au client CM_ANSWER_EXIST_NO
+        int ack = CM_ANSWER_EXIST_NO;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(float));
+        myassert(ret != -1, "Erreur orderExist : la réponse n'a pas pu être envoyée");
+    }
+    else {
+        //Envoi de l'accusé récéption aux workers MW_ANSWER_EXIST
+        int order = MW_ORDER_EXIST;
+        ret = write(data->master_vers_racine, &order, sizeof(int));
+        myassert(ret != -1, "Erreur orderExist : l'ordre n'a pas pu être envoyé");
+
+        //Envoi de la valeur aux workers
+        ret = write(data->master_vers_racine, &elt, sizeof(int));
+        myassert(ret != -1, "Erreur orderExist : l'element n'a pas pu être envoyée");
+
+        //Lecture de la réponse du worker
+        int ack;
+        ret = read(data->workers_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderExist : la réponse du worker n'a pas pu être lue");
+
+        if (ack == MW_ANSWER_EXIST_NO) {
+            //Envoi de l'accusé récéption au client CM_ANSWER_EXIST_NO
+            ack = CM_ANSWER_EXIST_NO;
+            ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+            myassert(ret != -1, "Erreur orderExist : la reponse n'a pas pu être envoyée");
+        }
+        else if (ack == MW_ANSWER_EXIST_YES) {
+
+            
+            //Lecture du nombre d'element présent
+            int nb;
+            ret = read(data->workers_vers_master, &nb, sizeof(int));
+            myassert(ret != -1, "Erreur orderExist : le nombre n'a pas pu être lu");
+
+            //Envoi de l'accusé réception CM_ANSWER_EXIST_YES
+            ack = CM_ANSWER_EXIST_YES;
+            ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+            myassert(ret != -1, "Erreur orderExist : la reponse n'a pas pu être envoyée");
+
+            //Envoi du nombre d'élements
+            ret = write(data->tube_m_vers_c, &nb, sizeof(int));
+            myassert(ret != -1, "Erreur orderExist : le nombre n'a pas pu être envoyée");
+        }
+        else {
+            //Dans le cas ou on récupère une valeur inconnue
+            myassert(false, "Erreur orderExist : la réponse obtenue du worker est inconnue");
+        }
+    }
+
 }
 
 /************************************************************************
@@ -199,6 +287,8 @@ int ret;
         int MvR[2]; //file descriptor -> master vers racine
         int WvM[2]; //file descriptor -> worker vers master
 
+
+        //Ouverture des trois pipe de communications
         int temp1 = pipe(RvM);
         myassert(temp1 != -1, "Erreur orderInsert : pipe racine vers master");
         data->racine_vers_master = RvM[0];
