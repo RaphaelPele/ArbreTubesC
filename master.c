@@ -1,5 +1,5 @@
 /*
- * étudiants : prénom-nom1, prénom-nom2
+ * étudiants : Raphael Pelé ; Tancrède Papin
  */
 //Pour compiler
 //#if defined HAVE_CONFIG_H
@@ -35,8 +35,12 @@ typedef struct
     char* nom_c_vers_m;
     char* nom_m_vers_c;
     // communication avec le premier worker (double tubes)
+    int master_vers_racine;
+    int racine_vers_master;
     // communication en provenance de tous les workers (un seul tube en lecture)
-    //TODO
+    int workers_vers_master;
+
+    bool isEmpty;
 } Data;
 
 
@@ -59,13 +63,10 @@ void init(Data *data)
 {
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO initialisation data
-    int temp1 = mkfifo(data->nom_c_vers_m, 0641);
-    myassert(temp1 != -1, "Erreur init : ouverture client vers master");
-
-    int temp2 = mkfifo(data->nom_m_vers_c, 0641);
-    myassert(temp2 != -1, "Erreur init : ouverture master vers client");
-
+    data->master_vers_racine = -1;
+    data->racine_vers_master = -1;
+    data->workers_vers_master = -1;
+    data->isEmpty = true;
 }
 
 
@@ -194,6 +195,107 @@ void orderInsert(Data *data)
     TRACE0("[master] ordre insertion\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
+    int ret;
+    
+    int pid = -1;
+
+    float elt;
+    ret = read(data->tube_c_vers_m, &elt, sizeof(float));
+    myassert(ret != -1, "Erreur orderInsert : recuperation de l'element");
+
+    if (data->isEmpty) {
+        int RvM[2]; //file descriptor -> racine vers master
+        int MvR[2]; //file descriptor -> master vers racine
+        int WvM[2]; //file descriptor -> worker vers master
+
+        int temp1 = pipe(RvM);
+        myassert(temp1 != -1, "Erreur orderInsert : pipe racine vers master");
+        data->racine_vers_master = RvM[0];
+
+        int temp2 = pipe(MvR);
+        myassert(temp2 != -1, "Erreur orderInsert : pipe master vers racine");
+        data->master_vers_racine = MvR[1];
+
+        int temp3 = pipe(WvM);
+        myassert(temp3 != -1, "Erreur orderInsert : pipe worker vers master");
+        data->workers_vers_master = WvM[0];
+
+        pid = fork();
+        myassert(pid != -1, "Erreur orderInsert : creation du fork");
+
+        if (pid == 0) { //on est dans le fils
+            ret = close(MvR[1]); //on laisse la lecture ouverte
+            myassert(ret != -1, "Erreur orderInsert : fermeture lecture");
+            ret = close(RvM[0]); //on laisse l'ecriture ouverte
+            myassert(ret != -1, "Erreur orderInsert : fermeture ecriture");
+
+            //on ferme les communications avec le client
+            ret = close(data->tube_c_vers_m);
+            myassert(ret != -1, "Erreur orderInsert : fermeture du tube client vers master");
+        
+            ret = close(data->tube_m_vers_c);
+            myassert(ret != -1, "Erreur orderInsert : fermeture du tube master vers client");
+
+            //fermeture de la lecture master vers workers
+            ret = close(WvM[0]);
+            myassert(ret != -1, "Erreur orderInsert : fermeture du tube master vers workers");
+
+            int fils_vers_pere = RvM[1]; // le fils ÉCRIT vers son père 
+            int pere_vers_fils = MvR[0]; // le fils LIT depuis son père 
+            int worker_vers_master = WvM[1]; // le worker ÉCRIT vers le master 
+
+            char fils_vers_pereS[32], pere_vers_filsS[32], worker_vers_masterS[32], eltS[32];
+
+
+            //Transformation des descripteurs en string
+            sprintf(fils_vers_pereS, "%d", fils_vers_pere);
+            sprintf(pere_vers_filsS, "%d", pere_vers_fils);
+            sprintf(worker_vers_masterS, "%d", worker_vers_master);
+            sprintf(eltS, "%f", elt);
+
+            char* arguments[] = {"worker", eltS, pere_vers_filsS, fils_vers_pereS, worker_vers_masterS, NULL}; //Ordre des arguments lus par worker
+            ret = execv(arguments[0], arguments);
+
+            myassert(ret != -1, "Erreur orderInsert : execution de worker");
+        }
+
+        else {
+            //Fermeture des extremités utilisés par le worker avec le execv
+            ret = close(MvR[0]);
+            myassert(ret != -1, "Erreur orderInsert : fermeture de l'extremité");
+
+            ret = close(RvM[1]);
+            myassert(ret != -1, "Erreur orderInsert : fermeture de l'extremité");
+
+            ret = close(WvM[1]);
+            myassert(ret != -1, "Erreur orderInsert : fermeture de l'extremité");
+
+            data->isEmpty = false;
+        }
+    }
+
+    else {
+            int insert_order = MW_ORDER_INSERT;
+            ret = write(data->master_vers_racine, &insert_order, sizeof(int));
+            myassert(ret != -1, "Erreur orderInsert : MW_ORDER_INSERT");
+
+            ret = write(data->master_vers_racine, &elt, sizeof(float));
+            myassert(ret != -1, "Erreur orderInsert : envoi de l'element");
+    }
+
+
+    //Recepection de l'accusé reception
+    int ack;
+    ret = read(data->workers_vers_master, &ack, sizeof(int));
+    myassert(ack == MW_ORDER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
+
+
+    //Envoi du succes de l'ajout au client
+    int success = CM_ANSWER_INSERT_OK;
+    ret = write(data->tube_m_vers_c, &success, sizeof(int));
+
+
+
     //TODO
     // - recevoir l'élément à insérer en provenance du client
     // - si ensemble vide (pas de premier worker)
@@ -256,9 +358,10 @@ void loop(Data *data)
         //TODO ouverture des tubes avec le client (cf. explications dans client.c)
         //Ouverture lecture
         data->tube_c_vers_m = open(data->nom_c_vers_m, O_RDONLY);
-
+        myassert(data->tube_c_vers_m != -1, "Erreur loop : ouverture tube");
         //Ouverture ecriture
         data->tube_m_vers_c = open(data->nom_m_vers_c, O_WRONLY);
+        myassert(data->tube_m_vers_c!= -1, "Erreur loop : ouverture tube");
         
         int order = CM_ORDER_STOP;   //TODO pour que ça ne boucle pas, mais recevoir l'ordre du client
         switch(order)
@@ -300,7 +403,12 @@ void loop(Data *data)
         //TODO fermer les tubes nommés
         //     il est important d'ouvrir et fermer les tubes nommés à chaque itération
         //     voyez-vous pourquoi ?
+        int ret = close(data->tube_c_vers_m);
+        myassert(ret != -1, "Erreur loop : fermeture tube");
+        ret = close(data->tube_m_vers_c);
+        myassert(ret != -1, "Erreur loop : fermeture tube");
         //TODO attendre ordre du client avant de continuer (sémaphore pour une précédence)
+
 
         TRACE0("[master] fin ordre\n");
     }
