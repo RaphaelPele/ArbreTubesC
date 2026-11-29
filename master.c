@@ -14,7 +14,9 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <sys/ipc.h>
 #include <fcntl.h>
+#include <sys/sem.h>
 
 
 #include "utils.h"
@@ -40,6 +42,10 @@ typedef struct
     // communication en provenance de tous les workers (un seul tube en lecture)
     int workers_vers_master;
 
+    //id du sémaphore de précédence
+    int semaId;
+
+    //permet de savoir si l'arbre est vide
     bool isEmpty;
 } Data;
 
@@ -78,12 +84,34 @@ void orderStop(Data *data)
     TRACE0("[master] ordre stop\n");
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - traiter le cas ensemble vide (pas de premier worker)
-    // - envoyer au premier worker ordre de fin (cf. master_worker.h)
-    // - attendre sa fin
-    // - envoyer l'accusé de réception au client (cf. client_master.h)
-    //END TODO
+    int ack, ret, order;
+
+    if (data->isEmpty) {
+        ack = CM_ANSWER_STOP_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderStop : l'accusé récéption n'a pas pu être envoyé au client");
+    }
+    else {
+        order = MW_ORDER_STOP;
+        ret = write(data->master_vers_racine, &order, sizeof(int));
+        myassert(ret != -1, "Erreur orderStop : l'ordre d'arrêt n'a pas pu être envoyé");
+
+        ret = wait(NULL);
+        myassert(ret != -1, "Erreur orderStop : le wait(NULL) a échoué");
+
+        ret = close(data->master_vers_racine);
+        myassert(ret != -1, "Erreur orderStop : l'extremité n'a pas pu être fermée");
+
+        ret = close(data->racine_vers_master);
+        myassert(ret != -1, "Erreur orderStop : l'extremité n'a pas pu être fermée");
+
+        ret = close(data->workers_vers_master);
+        myassert(ret != -1, "Erreur orderStop : l'extremité n'a pas pu être fermée");
+
+        ack = CM_ANSWER_STOP_OK;
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderStop : l'accusé récéption CM_ANSWER_STOP_OK n'a pas pu être envoyé");
+    }
 }
 
 
@@ -253,7 +281,7 @@ void orderExist(Data *data)
     if (data->isEmpty) {
         //Envoi de l'accusé récéption au client CM_ANSWER_EXIST_NO
         int ack = CM_ANSWER_EXIST_NO;
-        ret = write(data->tube_m_vers_c, &ack, sizeof(float));
+        ret = write(data->tube_m_vers_c, &ack, sizeof(int));
         myassert(ret != -1, "Erreur orderExist : la réponse n'a pas pu être envoyée");
     }
     else {
@@ -263,7 +291,7 @@ void orderExist(Data *data)
         myassert(ret != -1, "Erreur orderExist : l'ordre n'a pas pu être envoyé");
 
         //Envoi de la valeur aux workers
-        ret = write(data->master_vers_racine, &elt, sizeof(int));
+        ret = write(data->master_vers_racine, &elt, sizeof(float));
         myassert(ret != -1, "Erreur orderExist : l'element n'a pas pu être envoyée");
 
         //Lecture de la réponse du worker
@@ -463,8 +491,8 @@ void orderInsert(Data *data)
     //Recepection de l'accusé reception
     int ack;
     ret = read(data->workers_vers_master, &ack, sizeof(int));
+    myassert(ret != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
     myassert(ack == MW_ANSWER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
-    myassert(ack != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
 
 
     //Envoi du succes de l'ajout au client
@@ -503,8 +531,9 @@ void orderInsertMany(Data *data)
         //Reception de l'accusé récéption pour chaque valeur ajoutée
         int ack;
         ret = read(data->workers_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
         myassert(ack == MW_ANSWER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
-        myassert(ack != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
+
 
     }
 
@@ -550,13 +579,15 @@ void loop(Data *data)
     {
         //TODO ouverture des tubes avec le client (cf. explications dans client.c)
         //Ouverture lecture
-        data->tube_c_vers_m = open(data->nom_c_vers_m, O_RDONLY);
-        myassert(data->tube_c_vers_m != -1, "Erreur loop : ouverture tube");
+        data->tube_c_vers_m = openTubeRdOnly(data->nom_c_vers_m);
+
         //Ouverture ecriture
-        data->tube_m_vers_c = open(data->nom_m_vers_c, O_WRONLY);
-        myassert(data->tube_m_vers_c!= -1, "Erreur loop : ouverture tube");
+        data->tube_m_vers_c = openTubeWrOnly(data->nom_m_vers_c);
         
-        int order = CM_ORDER_STOP;   //TODO pour que ça ne boucle pas, mais recevoir l'ordre du client
+        int order = CM_ORDER_STOP;   
+        int ret = read(data->tube_c_vers_m, &order, sizeof(int)); //Lecture de l'ordre
+        myassert(ret != -1, "Erreur loop : mauvaise lecture de l'ordre");
+
         switch(order)
         {
           case CM_ORDER_STOP:
@@ -593,14 +624,13 @@ void loop(Data *data)
             break;
         }
 
-        //TODO fermer les tubes nommés
-        //     il est important d'ouvrir et fermer les tubes nommés à chaque itération
-        //     voyez-vous pourquoi ?
-        int ret = close(data->tube_c_vers_m);
-        myassert(ret != -1, "Erreur loop : fermeture tube");
-        ret = close(data->tube_m_vers_c);
-        myassert(ret != -1, "Erreur loop : fermeture tube");
-        //TODO attendre ordre du client avant de continuer (sémaphore pour une précédence)
+
+        //Fermeture des tubes
+        closeTube(data->tube_c_vers_m);
+        closeTube(data->tube_m_vers_c);
+
+        //Gestion semaphore précédence avec client
+        semaPrendre(data->semaId);
 
 
         TRACE0("[master] fin ordre\n");
@@ -624,14 +654,33 @@ int main(int argc, char * argv[])
 
     Data data;
 
-    //TODO
-    // - création des sémaphores
-    // - création des tubes nommés
-    //END TODO
+    //ajout des nom des tubes dans data
+    data.nom_c_vers_m = client_vers_master;
+    data.nom_m_vers_c = master_vers_client;
 
+    // - création des sémaphores
+
+    //creation du mutex
+    int mutex = creerSemMutex();
+
+    //creation du semaphore de precedence et ajout dans data
+    data.semaId = creerSemPrecedence();
+
+    // - création des tubes nommés
+    creerTube(data.nom_c_vers_m);
+    creerTube(data.nom_m_vers_c);
+
+    //boucle des ordres
     loop(&data);
 
-    //TODO destruction des tubes nommés, des sémaphores, ...
+    //Fermeture des tubes
+    unlinkTube(data.nom_c_vers_m);
+    unlinkTube(data.nom_m_vers_c);
+
+    //Suppresion des semaphores
+    delMutex(mutex);
+    delPrecedence(data.semaId);
+
 
     TRACE0("[master] terminaison\n");
     return EXIT_SUCCESS;

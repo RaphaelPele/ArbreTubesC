@@ -32,8 +32,35 @@
 #define CM_ANSWER_INSERT_MANY_OK     70       // pour ORDER_INSERT_MANY : insertions effectuées
 #define CM_ANSWER_PRINT_OK           80       // pour ORDER_PRINT : affichage effectué
 
-//TODO
-// Vous pouvez mettre ici des informations soit communes au client et au
+
+
+#define client_vers_master "pipe_cl2ma"
+#define master_vers_client "pipe_ma2cl"
+
+#define PROJ_ID_MUTEX 1
+#define PROJ_ID_PRECEDENCE 2
+
+#define SEMAPHORE_FTOK "client_master.h"
+
+int creerSemMutex();
+int creerSemPrecedence();
+
+int getSemMutex();
+int getSemPrecedence();
+
+void delMutex(int semaphore);
+void delPrecedence(int semaphore);
+
+void creerTube(char* name);
+void closeTube(int fd);
+
+void unlinkTube(char* name);
+
+void semaPrendre(int semaId);
+void semaVendre(int semaId);
+
+int openTubeRdOnly(char* name);
+int openTubeWrOnly(char* name);
 // master, soit liées aux deux :
 // . structures de données
 // . création/libération/initialisation de ressources (sémaphores, tubes, ...)
