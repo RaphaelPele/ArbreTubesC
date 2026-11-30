@@ -604,6 +604,10 @@ int main(int argc, char * argv[])
     TRACE3("    [worker (%d, %d) {%g}] : début worker\n", getpid(), getppid(), data.elt /*TODO élément*/);
 
     //TODO envoyer au master l'accusé de réception d'insertion (cf. master_worker.h)
+    int ret;
+    int ack = MW_ANSWER_INSERT;
+    ret = write(data.worker_vers_master, &ack, sizeof(int));
+    myassert(ret != -1, "Erreur main : impossible d'envoyer l'accusé reception au master");
     //TODO note : en effet si je suis créé c'est qu'on vient d'insérer un élément : moi
 
     loop(&data);
