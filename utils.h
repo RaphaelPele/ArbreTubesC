@@ -21,5 +21,6 @@ float * ut_generateTab(int size, float min, float max, int precision);
 
 void closeTube(int fd);
 
+void execWorker(float elt, int fdIn, int fdOut, int fdToMaster);
 
 #endif

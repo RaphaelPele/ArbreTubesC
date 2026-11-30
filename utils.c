@@ -81,3 +81,16 @@ void closeTube(int fd) {
     int ret = close(fd);
     myassert(ret != -1, "Erreur main : impossible de fermer le tube");
 }
+
+void execWorker(float elt, int fdIn, int fdOut, int fdToMaster) {
+    char eltS[32], fdInS[32], fdOutS[32], fdToMasterS[32];
+
+    sprintf(eltS, "%f", elt);
+    sprintf(fdInS, "%d", fdIn);
+    sprintf(fdOutS, "%d", fdOut);
+    sprintf(fdToMasterS, "%d", fdToMaster);
+
+    char *arguments[] = {"./worker", eltS, fdInS, fdOutS, fdToMasterS, NULL};
+    int ret = execv(arguments[0], arguments);
+    myassert(ret != -1, "Erreur execWorker : execution de worker");
+}

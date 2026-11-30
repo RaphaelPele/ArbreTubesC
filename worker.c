@@ -306,10 +306,18 @@ static void sumAction(Data *data)
     TRACE3("    [worker (%d, %d) {%g}] : ordre sum\n", getpid(), getppid(), data->elt /*TODO élément*/);
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
+    //declaration des variables de calculs
+
+    //valeur du worker
     float val = data->elt * data->cardinalite;
+
+    //valeur renvoyée par le fils gauche
     float valGauche = 0.0f;
+    //valeur renvoyée par le fils droit
     float valDroit = 0.0f;
 
+
+    //si worker a un fils gauche, on lui envoi l'ordre de calcul, on recupere la valeur et on l'inscrit dans valGauche
     if (data->filsGauche) {
         int order = MW_ORDER_SUM;
         int ret = write(data->worker_vers_filsgauche, &order, sizeof(int));
@@ -324,6 +332,7 @@ static void sumAction(Data *data)
         myassert(ret != -1, "Erreur sumAction : la valeur du fils gauche n'a pas pu être lue");
 
     }
+    //si worker a un fils droit, on lui envoi l'ordre de calcul, on recupere la valeur et on l'inscrit dans valDroit
     if (data->filsDroit) {
         int order = MW_ORDER_SUM;
         int ret = write(data->worker_vers_filsdroit, &order, sizeof(int));
@@ -338,23 +347,17 @@ static void sumAction(Data *data)
         myassert(ret != -1, "Erreur sumAction : la valeur du fils droit n'a pas pu être lue");
     }
 
+    //la valeur du worker et de tous ses fils
     val += valDroit + valGauche;
 
+    //on envoi l'accusé reception au pere
     int ack = MW_ANSWER_SUM;
     int ret = write(data->worker_vers_pere, &ack, sizeof(int));
     myassert(ret != -1, "Erreur sumAction : impossible d'envoyé l'accusé récéption au père");
 
+    //on envoi la valeur au pere
     ret = write(data->worker_vers_pere, &val, sizeof(float));
     myassert(ret != -1, "Erreur sumAction : impossible d'nevoyer la valeur au père");
-    //TODO
-    // - traiter les cas où les fils n'existent pas
-    // - pour chaque fils
-    //       . envoyer ordre sum (cf. master_worker.h)
-    //       . recevoir accusé de réception (cf. master_worker.h)
-    //       . recevoir résultat (somme du fils) venant du fils
-    // - envoyer l'accusé de réception au père (cf. master_worker.h)
-    // - envoyer le résultat (le cumul des deux quantités + la valeur locale) au père
-    //END TODO
 }
 
 
@@ -363,29 +366,138 @@ static void sumAction(Data *data)
  ************************************************************************/
 static void insertAction(Data *data)
 {
-    TRACE3("    [worker (%d, %d) {%g}] : ordre insert\n", getpid(), getppid(), 3.14 /*TODO élément*/);
+    TRACE3("    [worker (%d, %d) {%g}] : ordre insert\n", getpid(), getppid(), 3.14);
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
-    //TODO
-    // - recevoir l'élément à insérer en provenance du père
-    // - si élément courant == élément à tester
-    //       . incrémenter la cardinalité courante
-    //       . envoyer au master l'accusé de réception (cf. master_worker.h)
-    // - sinon si (elt à tester < elt courant) et (pas de fils gauche)
-    //       . créer un worker à gauche avec l'élément reçu du client
-    //       . note : c'est ce worker qui enverra l'accusé de réception au master
-    // - sinon si (elt à tester > elt courant) et (pas de fils droit)
-    //       . créer un worker à droite avec l'élément reçu du client
-    //       . note : c'est ce worker qui enverra l'accusé de réception au master
-    // - sinon si (elt à insérer < elt courant)
-    //       . envoyer au worker gauche ordre insert (cf. master_worker.h)
-    //       . envoyer au worker gauche élément à insérer
-    //       . note : c'est un des descendants qui enverra l'accusé de réception au master
-    // - sinon (donc elt à insérer > elt courant)
-    //       . envoyer au worker droit ordre insert (cf. master_worker.h)
-    //       . envoyer au worker droit élément à insérer
-    //       . note : c'est un des descendants qui enverra l'accusé de réception au master
-    //END TODO
+    float eltToInsert;
+    int ret = read(data->pere_vers_worker, &eltToInsert, sizeof(float));
+    myassert(ret != -1, "Erreur insertAction : la valeur a inserer n'a pas pu être lue");
+
+    pid_t pid = -1;
+
+    //L'element est egal a celui du worker : on envoie l'accusé récéption et on increment data->cardinalite
+    if (eltToInsert == data->elt) {
+        data->cardinalite++;
+        int ack = MW_ANSWER_INSERT;
+        ret = write(data->worker_vers_master, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur insertAction : l'accusé récéption n'a pas pu être envoyé au worker");
+    }
+
+
+    //L'element est inferieur et il n'y a pas de fils gauche : un cree un nouveau fils
+    else if (eltToInsert < data->elt && !data->filsGauche) {
+        int p_v_f[2], f_v_p[2];
+
+        int ret = pipe(p_v_f);
+        myassert(ret != -1, "Erreur insertAction : inpossible de creer le pipe");
+
+        ret= pipe(f_v_p);
+        myassert(ret != -1, "Erreur insertAction : inpossible de creer le pipe");
+
+        pid = fork();
+
+
+        //On entre dans le fils
+        if (pid == 0) {
+            //Fermeture des extrémités des nouveaux tubes
+            closeTube(p_v_f[1]); // ecriture pere -> fils 
+            closeTube(f_v_p[0]); // lecture fils -> père 
+
+            // Fermeture des tubes entre le pere et le grand-pere
+            closeTube(data->pere_vers_worker);
+            closeTube(data->worker_vers_pere);
+
+            // Fermeture des tubes vers le frere droit s'il existe deja
+            if (data->filsDroit) {
+                closeTube(data->worker_vers_filsdroit);
+                closeTube(data->filsdroit_vers_worker);
+            }
+
+            execWorker(eltToInsert, p_v_f[0], f_v_p[1], data->worker_vers_master);
+        }
+
+        //Uniquement pour le pere
+        else {
+            //Fermeture des extrémités utilisées par le nouveau fils gauche
+            closeTube(p_v_f[0]); // lecture pere -> fils
+            closeTube(f_v_p[1]); // écriture fils -> pere
+
+            data->worker_vers_filsgauche = p_v_f[1];
+            data->filsgauche_vers_worker = f_v_p[0];
+
+            data->filsGauche = true;
+        }
+
+    }
+
+    //Si l'element est superieur et qu'il n'y a pas de fils droit : on crée un nouveau fils
+    else if (eltToInsert > data->elt && !data->filsDroit) {
+
+        int p_v_f[2], f_v_p[2];
+
+        int ret = pipe(p_v_f);
+        myassert(ret != -1, "Erreur insertAction : inpossible de creer le pipe");
+
+        ret= pipe(f_v_p);
+        myassert(ret != -1, "Erreur insertAction : inpossible de creer le pipe");
+
+        pid = fork();
+
+        //On entre dans le fils
+        if (pid == 0) {
+            //Fermeture des extremites des nouveaux tubes
+            closeTube(p_v_f[1]); //ecriture pere -> fils 
+            closeTube(f_v_p[0]); //lecture fils -> pere 
+
+            //Fermeture des tubes entre le pere et le grand-pere
+            closeTube(data->pere_vers_worker);
+            closeTube(data->worker_vers_pere);
+
+            //Fermeture des tubes vers le frere gauche s'il existe deja
+            if (data->filsGauche) {
+                closeTube(data->worker_vers_filsgauche);
+                closeTube(data->filsgauche_vers_worker);
+            }
+
+            //Le fils lance son worker
+            execWorker(eltToInsert, p_v_f[0], f_v_p[1], data->worker_vers_master);
+
+        }
+
+        //Uniquement le pere
+        else {
+            //Fermeture des extremites utilisees par le nouveau fils droit
+            closeTube(p_v_f[0]); // lecture pere -> fils
+            closeTube(f_v_p[1]); // écriture fils -> pere
+            
+            data->worker_vers_filsdroit = p_v_f[1];
+            data->filsdroit_vers_worker = f_v_p[0];
+
+            data->filsDroit = true;
+
+        }
+
+    }
+
+    //L'element a inserer est < à elt : on envoie l'ordre a son fils gauche 
+    else if (eltToInsert < data->elt) {
+
+        int order = MW_ORDER_INSERT;
+        int ret = write(data->worker_vers_filsgauche, &order, sizeof(int));
+        myassert(ret != -1, "Erreur insertAction : impossible d'envoyer l'accusé récéption");
+
+        ret = write(data->worker_vers_filsgauche, &eltToInsert, sizeof(float));
+        myassert(ret != -1, "Erreur insertAction : impossible d'envoyer la valeur à inserer");
+    }
+    //L'element a inserer est > à elt : on envoie l'ordre a son fils droit 
+    else {
+        int order = MW_ORDER_INSERT;
+        int ret = write(data->worker_vers_filsdroit, &order, sizeof(int));
+        myassert(ret != -1, "Erreur insertAction : impossible d'envoyer l'accusé récéption");
+
+        ret = write(data->worker_vers_filsdroit, &eltToInsert, sizeof(float));
+        myassert(ret != -1, "Erreur insertAction : impossible d'envoyer la valeur à inserer");
+    }
 }
 
 
@@ -419,7 +531,7 @@ void loop(Data *data)
 
     while (!end)
     {
-        int order = MW_ORDER_STOP;   //TODO pour que ça ne boucle pas, mais recevoir l'ordre du père
+        int order = MW_ORDER_STOP;  
 
         //Lecture de l'ordre
         int ret = read(data->pere_vers_worker, &order, sizeof(int));
@@ -458,7 +570,7 @@ void loop(Data *data)
             break;
         }
 
-        TRACE3("    [worker (%d, %d) {%g}] : fin ordre\n", getpid(), getppid(), 3.14 /*TODO élément*/);
+        TRACE3("    [worker (%d, %d) {%g}] : fin ordre\n", getpid(), getppid(), data->elt);
     }
 }
 
