@@ -101,10 +101,6 @@ void creerTube(char* name){
 
 }
 
-void closeTube(int fd) {
-    int ret = close(fd);
-    myassert(ret != -1, "Erreur main : impossible de fermer le tube");
-}
 
 void unlinkTube(char *name) {
     int ret = unlink(name);

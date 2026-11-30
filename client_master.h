@@ -52,7 +52,6 @@ void delMutex(int semaphore);
 void delPrecedence(int semaphore);
 
 void creerTube(char* name);
-void closeTube(int fd);
 
 void unlinkTube(char* name);
 

@@ -30,6 +30,8 @@
 #define MW_ANSWER_PRINT         70
 
 
+
+
 //TODO
 // Vous pouvez mettre ici des informations/fonctions soit communes au master et au
 // worker, soit liées aux deux :

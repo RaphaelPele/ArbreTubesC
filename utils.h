@@ -19,4 +19,7 @@ float * ut_generateTab(int size, float min, float max, int precision);
 
 //TODO d'autres fonctions utilitaires éventuellement
 
+void closeTube(int fd);
+
+
 #endif

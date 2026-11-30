@@ -154,15 +154,15 @@ void orderHowMany(Data *data)
         myassert(ack == MW_ANSWER_HOW_MANY, "Erreur orderHowMany : l'accusé récéption n'est pas la valeur attendue");
 
 
-        int distincts_elem;
-        int nb_elems;
+        int nbElem;
+        int card;
 
         //Lecture du nombre d'éléments
-        ret = read(data->racine_vers_master, &nb_elems, sizeof(int));
+        ret = read(data->racine_vers_master, &card, sizeof(int));
         myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être lue");
 
         //Lecture du nombre d'éléments distincts
-        ret = read(data->racine_vers_master, &distincts_elem, sizeof(int));
+        ret = read(data->racine_vers_master, &nbElem, sizeof(int));
         myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être lue");
 
 
@@ -172,12 +172,12 @@ void orderHowMany(Data *data)
         myassert(ret != -1, "Erreur orderHowMany : l'accusé récéption n'a pas pu être envoyé au client");
 
         //Envoi du nombre d'éléments au client
-        ret = write(data->tube_m_vers_c, &nb_elems, sizeof(int));
+        ret = write(data->tube_m_vers_c, &card, sizeof(int));
         myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être envoyée au client");
 
 
         //Envoi du nombre d'éléments distincts au client
-        ret = write(data->tube_m_vers_c, &distincts_elem, sizeof(int));
+        ret = write(data->tube_m_vers_c, &nbElem, sizeof(int));
         myassert(ret != -1, "Erreur orderHowMany : la valeur n'a pas pu être envoyée au client");
     }
 }
@@ -577,7 +577,6 @@ void loop(Data *data)
 
     while (! end)
     {
-        //TODO ouverture des tubes avec le client (cf. explications dans client.c)
         //Ouverture lecture
         data->tube_c_vers_m = openTubeRdOnly(data->nom_c_vers_m);
 

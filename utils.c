@@ -76,3 +76,8 @@ float * ut_generateTab(int size, float min, float max, int precision)
 
 
 //TODO d'autres fonctions utilitaires éventuellement
+
+void closeTube(int fd) {
+    int ret = close(fd);
+    myassert(ret != -1, "Erreur main : impossible de fermer le tube");
+}
