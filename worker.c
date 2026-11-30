@@ -92,7 +92,7 @@ static void parseArgs(int argc, char * argv[], Data *data)
  ************************************************************************/
 void stopAction(Data *data)
 {
-    TRACE3("    [worker (%d, %d) {%g}] : ordre stop\n", getpid(), getppid(), data->elt /*TODO élément*/);
+    TRACE3("    [worker (%d, %d) {%g}] : ordre stop\n", getpid(), getppid(), data->elt);
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
     int order = MW_ORDER_STOP;
@@ -506,19 +506,37 @@ static void insertAction(Data *data)
  ************************************************************************/
 static void printAction(Data *data)
 {
-    TRACE3("    [worker (%d, %d) {%g}] : ordre print\n", getpid(), getppid(), 3.14 /*TODO élément*/);
+    TRACE3("    [worker (%d, %d) {%g}] : ordre print\n", getpid(), getppid(), data->elt /*TODO élément*/);
     myassert(data != NULL, "il faut l'environnement d'exécution");
+    int order = MW_ORDER_PRINT;
+    int ret;
+    int ack = MW_ANSWER_PRINT;
 
-    //TODO
-    // - si le fils gauche existe
-    //       . envoyer ordre print (cf. master_worker.h)
-    //       . recevoir accusé de réception (cf. master_worker.h)
-    // - afficher l'élément courant avec sa cardinalité
-    // - si le fils droit existe
-    //       . envoyer ordre print (cf. master_worker.h)
-    //       . recevoir accusé de réception (cf. master_worker.h)
-    // - envoyer l'accusé de réception au père (cf. master_worker.h)
-    //END TODO
+    //On envoi l'ordre au fils gauche s'il existe
+    if (data->filsGauche) {
+        ret = write(data->worker_vers_filsgauche, &order, sizeof(int));
+        myassert(ret != -1, "Erreur printAction : impossible d'envoyer l'ordre d'ecriture");
+
+        ret = read(data->filsgauche_vers_worker, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur printAction : impossible de recuperer l'accusé de reception");
+        myassert(ack == MW_ANSWER_PRINT, "Erreur printAction : accusé de récéption invalide");
+    }
+    //on affiche l'element et la cardinalité
+    printf("(%f ; %d)\n", data->elt, data->cardinalite);
+
+    //On envoi l'ordre au fils droit s'il existe
+    if (data->filsDroit) {
+        ret = write(data->worker_vers_filsdroit, &order, sizeof(int));
+        myassert(ret != -1, "Erreur printAction : impossible d'envoyer l'ordre d'ecriture");
+
+        ret = read(data->filsdroit_vers_worker, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur printAction : impossible de recuperer l'accusé de reception");
+        myassert(ack == MW_ANSWER_PRINT, "Erreur printAction : accusé de récéption invalide");
+    }
+
+    //On envoi l'accusé récéption au père
+    ret = write(data->worker_vers_pere, &ack, sizeof(int));
+    myassert(ret != -1, "Erreur printAction : impossible d'ecrire l'accusé de reception");
 }
 
 
@@ -583,7 +601,7 @@ int main(int argc, char * argv[])
 {
     Data data;
     parseArgs(argc, argv, &data);
-    TRACE3("    [worker (%d, %d) {%g}] : début worker\n", getpid(), getppid(), 3.14 /*TODO élément*/);
+    TRACE3("    [worker (%d, %d) {%g}] : début worker\n", getpid(), getppid(), data.elt /*TODO élément*/);
 
     //TODO envoyer au master l'accusé de réception d'insertion (cf. master_worker.h)
     //TODO note : en effet si je suis créé c'est qu'on vient d'insérer un élément : moi
@@ -592,6 +610,6 @@ int main(int argc, char * argv[])
 
     //TODO libérer les ressources : fermer les tubes, ...
 
-    TRACE3("    [worker (%d, %d) {%g}] : fin worker\n", getpid(), getppid(), 3.14 /*TODO élément*/);
+    TRACE3("    [worker (%d, %d) {%g}] : fin worker\n", getpid(), getppid(), data.elt /*TODO élément*/);
     return EXIT_SUCCESS;
 }
