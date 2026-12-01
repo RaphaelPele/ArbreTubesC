@@ -34,10 +34,9 @@ typedef struct
     int tube_c_vers_m;
     int tube_m_vers_c;
 
-    // int client_order;
+    int client_order;
     // données internes
-    // char* nom_c_vers_m;
-    // char* nom_m_vers_c;
+    
     // communication avec le premier worker (double tubes)
     int master_vers_racine;
     int racine_vers_master;
@@ -81,8 +80,8 @@ void init(Data *data)
     data->client_order = CM_ORDER_NONE;
 
     // noms des tubes (pas besoin car dans le .h ?)
-    // char* nom_c_vers_m = ;
-    // char* nom_m_vers_c;
+    // char* NAME_PIPE_CLIENT_TO_MASTER = ;
+    // char* NAME_PIPE_MASTER_TO_CLIENT;
 
     //Initialisation de l'arbre des worker qui commence vide
     data->master_vers_racine = -1;
@@ -594,10 +593,10 @@ void loop(Data *data)
     while (! end)
     {
         //Ouverture lecture
-        data->tube_c_vers_m = openTubeRdOnly(data->nom_c_vers_m);
+        (data->tube_c_vers_m) = openTubeRdOnly(NAME_PIPE_CLIENT_TO_MASTER);
 
         //Ouverture ecriture
-        data->tube_m_vers_c = openTubeWrOnly(data->nom_m_vers_c);
+        (data->tube_m_vers_c) = openTubeWrOnly(NAME_PIPE_MASTER_TO_CLIENT);
         
         int order = CM_ORDER_STOP;   
         int ret = read(data->tube_c_vers_m, &order, sizeof(int)); //Lecture de l'ordre
@@ -669,10 +668,6 @@ int main(int argc, char * argv[])
 
     Data data;
 
-    //ajout des nom des tubes dans data
-    data.nom_c_vers_m = NAME_PIPE_CLIENT_TO_MASTER;
-    data.nom_m_vers_c = NAME_PIPE_MASTER_TO_CLIENT;
-
     // - création des sémaphores
 
     //creation du mutex
@@ -682,15 +677,15 @@ int main(int argc, char * argv[])
     data.semaId = creerSemPrecedence();
 
     // - création des tubes nommés
-    creerTube(data.nom_c_vers_m);
-    creerTube(data.nom_m_vers_c);
+    creerTube(NAME_PIPE_CLIENT_TO_MASTER);
+    creerTube(NAME_PIPE_MASTER_TO_CLIENT);
 
     //boucle des ordres
     loop(&data);
 
     //Fermeture des tubes
-    unlinkTube(data.nom_c_vers_m);
-    unlinkTube(data.nom_m_vers_c);
+    unlinkTube(NAME_PIPE_CLIENT_TO_MASTER);
+    unlinkTube(NAME_PIPE_MASTER_TO_CLIENT);
 
     //Suppresion des semaphores
     delMutex(mutex);

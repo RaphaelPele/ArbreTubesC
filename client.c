@@ -14,9 +14,11 @@
 #include <pthread.h>
 #include <sys/types.h>
 #include <unistd.h>
-
+#include <sys/ipc.h>
+#include <sys/sem.h>
 #include "utils.h"
 #include "myassert.h"
+#include <fcntl.h>
 
 #include "client_master.h"
 
@@ -256,54 +258,70 @@ void sendData(const Data *data)
     // - envoi des paramètres supplémentaires au master (pour CM_ORDER_EXIST,
     //   CM_ORDER_INSERT et CM_ORDER_INSERT_MANY)
     //END TODO
-    int retSem, retPipe, retWrite, retClose;
+    int retWrite, retClose;
+    int tube = data->tube_c_vers_m;
 
-    //Ouverture du sémaphore de communication avec le master
-    retSem = semget(SEMAPHORE_FTOK, 1, IPC_CREAT | IPC_EXCL | 0664);
-    myassert(retSem != -1, "Erreur lors de l'ouverture du sémaphore pour envoyer au master");
 
     int order = data->order;
     
+    //Ouverture du tube en écriture
+    //écriture de l'instruction
+    retWrite = write(data->tube_c_vers_m, &order, sizeof(int));
+    myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
 
     if(orderRequiresParameters(order)){
         //4 valeurs à envoyer 
         if(order == CM_ORDER_INSERT_MANY){
-            
+            retWrite = write(data->tube_c_vers_m, &(data->nb), sizeof(int));//Nombre de valeurs à insérer
+            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
+
+            retWrite = write(data->tube_c_vers_m, &(data->min), sizeof(float));//min
+            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
+
+            retWrite = write(data->tube_c_vers_m, &(data->max), sizeof(float));//max
+            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
         }
         //2 valeurs à envoyer
         else{
-            
+            retWrite = write(data->tube_c_vers_m, &(data->elt), sizeof(float));//un élément
+            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
         }
-    }
-    //1 valeur à envoyer
-    else{
-
-    }
-
+    }   
     
-
-    retPipe = open(data->tube_c_vers_m, O_WRONLY);
-    myassert(retPipe == 0, "Erreur ouverture tuyau client vers master lecture")
-    
-    if(data->)
-    retWrite = write(retPipe, &order, sizeof(int));
-    myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
-
-    retClose = close(retPipe);
-    myassert(retClose == 0, "Erreur lors de la fermeture en lecture du tube");
 }
 
 // attente de la réponse du master
 void receiveAnswer(const Data *data)
 {
-    myassert(data != NULL, "pb !");   //TODO à enlever (présent pour éviter le warning)
-
     //TODO
     // - récupération de l'accusé de réception du master (cf. CM_ANSWER_* dans client_master.h)
     // - selon l'ordre et l'accusé de réception :
     //      . récupération de données supplémentaires du master si nécessaire
     // - affichage du résultat
     //END TODO
+
+    int retRead, retClose;
+
+    // retPipe = open(data->tube_m_vers_c, O_RDONLY);
+    // myassert(retPipe == 0, "Erreur d'ouverture du tube master vers client en lecture");
+
+    int ack, result;
+    
+    retRead = read(data->tube_m_vers_c, &ack, sizeof(int));
+    myassert(retRead == sizeof(int), "Erreur lors de la lecture du résultat du master vers le client");
+
+
+
+    //Ptêtre revoir l'affichage
+    printf("L'instruction %d a été un succès ! \n");
+    if(otherReturnedValue(ack)){
+
+        retRead = read(data->tube_m_vers_c, &result, sizeof(float));
+        myassert(retRead == sizeof(int), "Erreur lors de la lecture du résultat en plus du master vers le client");
+
+        printf("Elle a renvoyé la valeur %2.2f \n");
+    }      
+ 
 }
 
 
@@ -327,7 +345,21 @@ int main(int argc, char * argv[])
         //       . les ouvertures sont bloquantes, il faut s'assurer que
         //         le master ouvre les tubes dans le même ordre
         //END TODO
-        
+
+        //Ouverture du sémaphore de communication avec le master
+        int semaphore_rdv = getSemPrecedence();
+        int semaphore_client = creerSemMutex();
+
+        //Prendre les sémaphores
+        semaPrendre(semaphore_rdv);
+        semaPrendre(semaphore_client);
+
+        //Ouverture écriture
+        data.tube_c_vers_m = openTubeWrOnly(NAME_PIPE_CLIENT_TO_MASTER);
+
+        //Ouverture lecture
+        data.tube_m_vers_c = openTubeRdOnly(NAME_PIPE_MASTER_TO_CLIENT);
+
         sendData(&data);
         receiveAnswer(&data);
 
@@ -341,6 +373,13 @@ int main(int argc, char * argv[])
         //
         // N'hésitez pas à faire des fonctions annexes ; si la fonction main
         // ne dépassait pas une trentaine de lignes, ce serait bien.
+
+        unlinkTube(NAME_PIPE_CLIENT_TO_MASTER);
+        unlinkTube(NAME_PIPE_MASTER_TO_CLIENT);
+
+        //Fermeture des sémaphores
+        semaVendre(semaphore_client);
+        semaVendre(semaphore_rdv);
     }
     
     return EXIT_SUCCESS;

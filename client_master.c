@@ -148,3 +148,16 @@ bool orderRequiresParameters(int order)
     }
 }
 
+//Renvoie true si la valeur de retour renvoie plusieurs informations
+bool otherReturnedValue(int result){
+    switch (result) {
+        case CM_ANSWER_HOW_MANY_OK :
+        case CM_ANSWER_MINIMUM_OK :
+        case CM_ANSWER_MAXIMUM_OK :
+        case CM_ANSWER_SUM_OK :
+
+            return true;
+        default:
+            return false;
+    }
+}
