@@ -66,7 +66,7 @@ int openTubeWrOnly(char* name);
 // . création/libération/initialisation de ressources (sémaphores, tubes, ...)
 // . communications
 //END TODO
-typedef struct Data;
+
 
 //Fonction qui retourne si l'instruction nécessite plusieurs arguments ou non
 bool orderRequiresParameters(int order);

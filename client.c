@@ -197,7 +197,10 @@ static void parseArgs(int argc, char * argv[], Data *data)
  * Partie multi-thread
  ************************************************************************/
 //TODO Une structure pour les arguments à passer à un thread (aucune variable globale autorisée)
-
+struct param_threads {
+    int *count; //Compteur commun à tout les threads
+    int *tab_share;//Portion du tableau que le thread doit traiter
+}
 //TODO
 // Code commun à tous les threads
 // Un thread s'occupe d'une portion du tableau et compte en interne le nombre de fois
@@ -214,7 +217,7 @@ void lauchThreads(const Data *data)
     float * tab = ut_generateTab(data->nb, data->min, data->max, 0);  // cf. utils.h
 
     //TODO lancement des threads
-
+    //à l'aide de data->nbThreads
     //TODO attente de la fin des threads
 
     // résultat (result a été rempli par les threads)
@@ -258,7 +261,7 @@ void sendData(const Data *data)
     // - envoi des paramètres supplémentaires au master (pour CM_ORDER_EXIST,
     //   CM_ORDER_INSERT et CM_ORDER_INSERT_MANY)
     //END TODO
-    int retWrite, retClose;
+    int retWrite;
     int tube = data->tube_c_vers_m;
 
 
@@ -266,24 +269,24 @@ void sendData(const Data *data)
     
     //Ouverture du tube en écriture
     //écriture de l'instruction
-    retWrite = write(data->tube_c_vers_m, &order, sizeof(int));
+    retWrite = write(tube, &order, sizeof(int));
     myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
 
     if(orderRequiresParameters(order)){
         //4 valeurs à envoyer 
         if(order == CM_ORDER_INSERT_MANY){
-            retWrite = write(data->tube_c_vers_m, &(data->nb), sizeof(int));//Nombre de valeurs à insérer
+            retWrite = write(tube, &(data->nb), sizeof(int));//Nombre de valeurs à insérer
             myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
 
-            retWrite = write(data->tube_c_vers_m, &(data->min), sizeof(float));//min
+            retWrite = write(tube, &(data->min), sizeof(float));//min
             myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
 
-            retWrite = write(data->tube_c_vers_m, &(data->max), sizeof(float));//max
+            retWrite = write(tube, &(data->max), sizeof(float));//max
             myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
         }
         //2 valeurs à envoyer
         else{
-            retWrite = write(data->tube_c_vers_m, &(data->elt), sizeof(float));//un élément
+            retWrite = write(tube, &(data->elt), sizeof(float));//un élément
             myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
         }
     }   
@@ -300,26 +303,27 @@ void receiveAnswer(const Data *data)
     // - affichage du résultat
     //END TODO
 
-    int retRead, retClose;
+    int retRead;
 
     // retPipe = open(data->tube_m_vers_c, O_RDONLY);
     // myassert(retPipe == 0, "Erreur d'ouverture du tube master vers client en lecture");
 
-    int ack, result;
-    
+    int ack;
+    float result;
+
     retRead = read(data->tube_m_vers_c, &ack, sizeof(int));
     myassert(retRead == sizeof(int), "Erreur lors de la lecture du résultat du master vers le client");
 
 
 
     //Ptêtre revoir l'affichage
-    printf("L'instruction %d a été un succès ! \n");
+    printf("L'instruction %d a été un succès ! \n", data->order);
     if(otherReturnedValue(ack)){
 
         retRead = read(data->tube_m_vers_c, &result, sizeof(float));
         myassert(retRead == sizeof(int), "Erreur lors de la lecture du résultat en plus du master vers le client");
 
-        printf("Elle a renvoyé la valeur %2.2f \n");
+        printf("Elle a renvoyé la valeur %2.2g \n", result);
     }      
  
 }
