@@ -33,9 +33,11 @@ typedef struct
     // communication avec le client
     int tube_c_vers_m;
     int tube_m_vers_c;
+
+    // int client_order;
     // données internes
-    char* nom_c_vers_m;
-    char* nom_m_vers_c;
+    // char* nom_c_vers_m;
+    // char* nom_m_vers_c;
     // communication avec le premier worker (double tubes)
     int master_vers_racine;
     int racine_vers_master;
@@ -68,7 +70,21 @@ static void usage(const char *exeName, const char *message)
 void init(Data *data)
 {
     myassert(data != NULL, "il faut l'environnement d'exécution");
+    //Initalisation des tubes master - client
+    data->tube_c_vers_m = mkfifo(NAME_PIPE_CLIENT_TO_MASTER, 0664);
+    myassert(data->tube_c_vers_m == 0, "Erreur intialisation du tube client vers master");
 
+    data->tube_m_vers_c = mkfifo(NAME_PIPE_MASTER_TO_CLIENT, 0664);
+    myassert(data->tube_c_vers_m == 0, "Erreur intialisation du tube master vers client");
+
+    //Initialisation de l'ordre du client
+    data->client_order = CM_ORDER_NONE;
+
+    // noms des tubes (pas besoin car dans le .h ?)
+    // char* nom_c_vers_m = ;
+    // char* nom_m_vers_c;
+
+    //Initialisation de l'arbre des worker qui commence vide
     data->master_vers_racine = -1;
     data->racine_vers_master = -1;
     data->workers_vers_master = -1;
@@ -654,8 +670,8 @@ int main(int argc, char * argv[])
     Data data;
 
     //ajout des nom des tubes dans data
-    data.nom_c_vers_m = client_vers_master;
-    data.nom_m_vers_c = master_vers_client;
+    data.nom_c_vers_m = NAME_PIPE_CLIENT_TO_MASTER;
+    data.nom_m_vers_c = NAME_PIPE_MASTER_TO_CLIENT;
 
     // - création des sémaphores
 

@@ -34,8 +34,8 @@
 
 
 
-#define client_vers_master "pipe_cl2ma"
-#define master_vers_client "pipe_ma2cl"
+#define NAME_PIPE_CLIENT_TO_MASTER "pipe_cl2ma"
+#define NAME_PIPE_MASTER_TO_CLIENT "pipe_ma2cl"
 
 #define PROJ_ID_MUTEX 1
 #define PROJ_ID_PRECEDENCE 2
@@ -60,10 +60,16 @@ void semaVendre(int semaId);
 
 int openTubeRdOnly(char* name);
 int openTubeWrOnly(char* name);
+
 // master, soit liées aux deux :
 // . structures de données
 // . création/libération/initialisation de ressources (sémaphores, tubes, ...)
 // . communications
 //END TODO
+typedef struct
+{ } Data;
+
+//Fonction qui retourne si l'instruction nécessite plusieurs arguments ou non
+bool orderRequiresParameters(int order);
 
 #endif

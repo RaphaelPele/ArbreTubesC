@@ -44,13 +44,22 @@
  ************************************************************************/
 typedef struct {
     // communication avec le master
-    //TODO
+    int tube_c_vers_m;
+    int tube_m_vers_c;
+
     // infos pour le travail à faire (récupérées sur la ligne de commande)
+    //Ordre : CM_ORDER_XXXXXX
     int order;     // ordre de l'utilisateur (cf. CM_ORDER_* dans client_master.h)
+
+    //Paramètre de l'ordre
     float elt;     // pour CM_ORDER_EXIST, CM_ORDER_INSERT, CM_ORDER_LOCAL
+
+    //Pour l'insertion de une à plusieurs valeurs
     int nb;        // pour CM_ORDER_INSERT_MANY, CM_ORDER_LOCAL
     float min;     // pour CM_ORDER_INSERT_MANY, CM_ORDER_LOCAL
     float max;     // pour CM_ORDER_INSERT_MANY, CM_ORDER_LOCAL
+
+    //Calcul local
     int nbThreads; // pour CM_ORDER_LOCAL
 } Data;
 
@@ -242,13 +251,46 @@ void lauchThreads(const Data *data)
 // envoi des données au master
 void sendData(const Data *data)
 {
-    myassert(data != NULL, "pb !");   //TODO à enlever (présent pour éviter le warning)
-
     //TODO
     // - envoi de l'ordre au master (cf. CM_ORDER_* dans client_master.h)
     // - envoi des paramètres supplémentaires au master (pour CM_ORDER_EXIST,
     //   CM_ORDER_INSERT et CM_ORDER_INSERT_MANY)
     //END TODO
+    int retSem, retPipe, retWrite, retClose;
+
+    //Ouverture du sémaphore de communication avec le master
+    retSem = semget(SEMAPHORE_FTOK, 1, IPC_CREAT | IPC_EXCL | 0664);
+    myassert(retSem != -1, "Erreur lors de l'ouverture du sémaphore pour envoyer au master");
+
+    int order = data->order;
+    
+
+    if(orderRequiresParameters(order)){
+        //4 valeurs à envoyer 
+        if(order == CM_ORDER_INSERT_MANY){
+            
+        }
+        //2 valeurs à envoyer
+        else{
+            
+        }
+    }
+    //1 valeur à envoyer
+    else{
+
+    }
+
+    
+
+    retPipe = open(data->tube_c_vers_m, O_WRONLY);
+    myassert(retPipe == 0, "Erreur ouverture tuyau client vers master lecture")
+    
+    if(data->)
+    retWrite = write(retPipe, &order, sizeof(int));
+    myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
+
+    retClose = close(retPipe);
+    myassert(retClose == 0, "Erreur lors de la fermeture en lecture du tube");
 }
 
 // attente de la réponse du master
@@ -285,7 +327,7 @@ int main(int argc, char * argv[])
         //       . les ouvertures sont bloquantes, il faut s'assurer que
         //         le master ouvre les tubes dans le même ordre
         //END TODO
-
+        
         sendData(&data);
         receiveAnswer(&data);
 

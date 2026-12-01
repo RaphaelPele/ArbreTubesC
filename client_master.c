@@ -133,3 +133,18 @@ int openTubeWrOnly(char *name) {
     
     return ret;
 }
+
+bool orderRequiresParameters(int order)
+{
+    switch (order) {
+        case CM_ORDER_STOP:
+        case CM_ORDER_MINIMUM:
+        case CM_ORDER_MAXIMUM:
+        case CM_ORDER_SUM:
+        case CM_ORDER_PRINT:
+            return false;
+        default:
+            return true;
+    }
+}
+
