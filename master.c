@@ -69,19 +69,10 @@ static void usage(const char *exeName, const char *message)
 void init(Data *data)
 {
     myassert(data != NULL, "il faut l'environnement d'exécution");
-    //Initalisation des tubes master - client
-    data->tube_c_vers_m = mkfifo(NAME_PIPE_CLIENT_TO_MASTER, 0664);
-    myassert(data->tube_c_vers_m == 0, "Erreur intialisation du tube client vers master");
-
-    data->tube_m_vers_c = mkfifo(NAME_PIPE_MASTER_TO_CLIENT, 0664);
-    myassert(data->tube_c_vers_m == 0, "Erreur intialisation du tube master vers client");
+    
 
     //Initialisation de l'ordre du client
     data->client_order = CM_ORDER_NONE;
-
-    // noms des tubes (pas besoin car dans le .h ?)
-    // char* NAME_PIPE_CLIENT_TO_MASTER = ;
-    // char* NAME_PIPE_MASTER_TO_CLIENT;
 
     //Initialisation de l'arbre des worker qui commence vide
     data->master_vers_racine = -1;
@@ -578,8 +569,31 @@ void orderPrint(Data *data)
     //   note : ce sont les workers qui font les affichages
     // - envoyer l'accusé de réception au client (cf. client_master.h)
     //END TODO
-}
 
+    //Ensemble vide : rien à afficher, on répond directement
+    if (data->isEmpty) {
+        int ack = CM_ANSWER_PRINT_OK;
+        int ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+        myassert(ret != -1, "Erreur orderPrint : accusé non envoyé au client");
+        return;
+    }
+
+    //Ordre au premier worker
+    int order = MW_ORDER_PRINT;
+    int ret = write(data->master_vers_racine, &order, sizeof(int));
+    myassert(ret != -1, "Erreur orderPrint : ordre non envoyé au worker racine");
+
+    //Accusé du worker racine (il arrive par racine_vers_master)
+    int ack;
+    ret = read(data->racine_vers_master, &ack, sizeof(int));
+    myassert(ret != -1, "Erreur orderPrint : accusé non lu");
+    myassert(ack == MW_ANSWER_PRINT, "Erreur orderPrint : accusé incorrect");
+
+    //Accusé envoyé au client
+    ack = CM_ANSWER_PRINT_OK;
+    ret = write(data->tube_m_vers_c, &ack, sizeof(int));
+    myassert(ret != -1, "Erreur orderPrint : accusé non envoyé au client");
+}
 
 /************************************************************************
  * boucle principale de communication avec le client
@@ -670,15 +684,16 @@ int main(int argc, char * argv[])
 
     // - création des sémaphores
 
-    //creation du mutex
+    //creation du mutex pour les clients
     int mutex = creerSemMutex();
 
     //creation du semaphore de precedence et ajout dans data
     data.semaId = creerSemPrecedence();
 
-    // - création des tubes nommés
+    //Initalisation des tubes master - client
     creerTube(NAME_PIPE_CLIENT_TO_MASTER);
     creerTube(NAME_PIPE_MASTER_TO_CLIENT);
+    
 
     //boucle des ordres
     loop(&data);

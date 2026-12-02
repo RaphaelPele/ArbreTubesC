@@ -197,10 +197,15 @@ static void parseArgs(int argc, char * argv[], Data *data)
  * Partie multi-thread
  ************************************************************************/
 //TODO Une structure pour les arguments à passer à un thread (aucune variable globale autorisée)
-struct param_threads {
+struct t_param_threads {
     int *count; //Compteur commun à tout les threads
-    int *tab_share;//Portion du tableau que le thread doit traiter
-}
+    int mutex_acces_count;
+    float valeur; //Valeur à chercher
+
+    int debut;//Portion du tableau que le thread doit traiter
+    int fin;
+    float* tableau;
+};
 //TODO
 // Code commun à tous les threads
 // Un thread s'occupe d'une portion du tableau et compte en interne le nombre de fois
@@ -210,15 +215,57 @@ struct param_threads {
 // A vous de voir les paramètres nécessaires  (aucune variable globale autorisée)
 //END TODO
 
+void *support_thread(void *p){
+    //Cast
+    struct t_param_threads *param = (struct t_param_threads *)p;
+    int counter = 0;
+    for(int i = param->debut ; i < param->fin ; i ++){
+        if((param->tableau)[i] == param->valeur){
+            counter++;
+        }
+    }
+
+    semaPrendre(param->mutex_acces_count);
+    *(param->count) += counter;
+    semaVendre(param->mutex_acces_count);
+
+    return NULL;
+}
+
 void lauchThreads(const Data *data)
-{
+{   
+    myassert(data->nbThreads <= data->nb, "Erreur launchThreads, la taille du tableau est inférieure au nombre de threads");
     //TODO déclarations nécessaires : mutex, ...
     int result = 0;
     float * tab = ut_generateTab(data->nb, data->min, data->max, 0);  // cf. utils.h
+    int mutex = creerSemMutex();
 
     //TODO lancement des threads
     //à l'aide de data->nbThreads
+    pthread_t threads[data->nbThreads];
+    struct t_param_threads params[data->nbThreads];
+    int retThread;
+    int taille_portion = data->nb/data->nbThreads;
+
+    //Création des threads
+    for (int i = 0; i < data->nbThreads; i++) {
+        params[i].count = &result;
+        params[i].mutex_acces_count = mutex;
+        params[i].valeur = data->elt;
+        params[i].tableau = tab;
+        params[i].debut = i * taille_portion;
+        params[i].fin = (i == data->nbThreads - 1) ? data->nb : (i + 1) * taille_portion;
+
+        retThread = pthread_create(&threads[i], NULL, support_thread, &params[i]);
+        myassert(retThread == 0, "Erreur launchThreads : création ratée");
+    }
+
+
     //TODO attente de la fin des threads
+    for(int i = 0 ; i < data->nbThreads ; i++){
+        retThread = pthread_join(threads[i], NULL);
+        myassert(retThread == 0, "Erreur launchThreads : attente de la fin du thread ratée");
+    }
 
     // résultat (result a été rempli par les threads)
     // affichage du tableau si pas trop gros
@@ -247,6 +294,8 @@ void lauchThreads(const Data *data)
         printf("=> PB ! le résultat calculé par les threads est incorrect\n");
 
     //TODO libération des ressources    
+    delMutex(mutex);
+    free(tab);
 }
 
 
@@ -266,31 +315,37 @@ void sendData(const Data *data)
 
 
     int order = data->order;
-    
+
     //Ouverture du tube en écriture
     //écriture de l'instruction
     retWrite = write(tube, &order, sizeof(int));
     myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
 
     if(orderRequiresParameters(order)){
-        //4 valeurs à envoyer 
-        if(order == CM_ORDER_INSERT_MANY){
-            retWrite = write(tube, &(data->nb), sizeof(int));//Nombre de valeurs à insérer
-            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
+        switch(order){
+            //3 valeurs à envoyer
+            case CM_ORDER_INSERT_MANY:
+                retWrite = write(tube, &(data->nb), sizeof(int));//Nombre de valeurs à insérer
+                myassert(retWrite == sizeof(int), "Erreur écriture du nombre de valeurs au master");
 
-            retWrite = write(tube, &(data->min), sizeof(float));//min
-            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
+                retWrite = write(tube, &(data->min), sizeof(float));//min
+                myassert(retWrite == sizeof(float), "Erreur écriture de min au master");
 
-            retWrite = write(tube, &(data->max), sizeof(float));//max
-            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
+                retWrite = write(tube, &(data->max), sizeof(float));//max
+                myassert(retWrite == sizeof(float), "Erreur écriture de max au master");
+                break;
+
+            //1 valeur à envoyer
+            case CM_ORDER_EXIST:
+            case CM_ORDER_INSERT:
+                retWrite = write(tube, &(data->elt), sizeof(float));//un élément
+                myassert(retWrite == sizeof(float), "Erreur écriture de l'élément au master");
+                break;
+
+            default:
+                break;
         }
-        //2 valeurs à envoyer
-        else{
-            retWrite = write(tube, &(data->elt), sizeof(float));//un élément
-            myassert(retWrite == sizeof(int), "Erreur écriture de l'ordre au master");
-        }
-    }   
-    
+    }
 }
 
 // attente de la réponse du master
@@ -310,22 +365,64 @@ void receiveAnswer(const Data *data)
 
     int ack;
     float result;
+    int card, nbDistincts, nb;
 
     retRead = read(data->tube_m_vers_c, &ack, sizeof(int));
     myassert(retRead == sizeof(int), "Erreur lors de la lecture du résultat du master vers le client");
 
+    switch (ack) {
+        case CM_ANSWER_STOP_OK:
+            printf("Arrêt du master effectué\n");
+            break;
 
+        case CM_ANSWER_HOW_MANY_OK:
+            retRead = read(data->tube_m_vers_c, &card, sizeof(int));
+            myassert(retRead == sizeof(int), "Erreur lecture de la cardinalité");
 
-    //Ptêtre revoir l'affichage
-    printf("L'instruction %d a été un succès ! \n", data->order);
-    if(otherReturnedValue(ack)){
+            retRead = read(data->tube_m_vers_c, &nbDistincts, sizeof(int));
+            myassert(retRead == sizeof(int), "Erreur lecture du nombre d'éléments distincts");
 
-        retRead = read(data->tube_m_vers_c, &result, sizeof(float));
-        myassert(retRead == sizeof(int), "Erreur lors de la lecture du résultat en plus du master vers le client");
+            printf("Cardinalité : %d, éléments distincts : %d\n", card, nbDistincts);
+            break;
 
-        printf("Elle a renvoyé la valeur %2.2g \n", result);
-    }      
- 
+        case CM_ANSWER_MINIMUM_OK:
+        case CM_ANSWER_MAXIMUM_OK:
+        case CM_ANSWER_SUM_OK:
+            retRead = read(data->tube_m_vers_c, &result, sizeof(float));
+            myassert(retRead == sizeof(float), "Erreur lors de la lecture du résultat en plus du master vers le client");
+
+            printf("Elle a renvoyé la valeur %g\n", result);
+            break;
+
+        case CM_ANSWER_MINIMUM_EMPTY:
+        case CM_ANSWER_MAXIMUM_EMPTY:
+            printf("L'ensemble est vide\n");
+            break;
+
+        case CM_ANSWER_EXIST_YES:
+            retRead = read(data->tube_m_vers_c, &nb, sizeof(int));
+            myassert(retRead == sizeof(int), "Erreur lecture du nombre d'exemplaires");
+
+            printf("Élément présent %d fois\n", nb);
+            break;
+
+        case CM_ANSWER_EXIST_NO:
+            printf("Élément absent de l'ensemble\n");
+            break;
+
+        case CM_ANSWER_INSERT_OK:
+        case CM_ANSWER_INSERT_MANY_OK:
+            printf("Insertion effectuée\n");
+            break;
+
+        case CM_ANSWER_PRINT_OK:
+            printf("Affichage effectué\n");
+            break;
+
+        default:
+            myassert(false, "Erreur receiveAnswer : accusé de réception inconnu");
+            break;
+    }
 }
 
 
@@ -352,11 +449,9 @@ int main(int argc, char * argv[])
 
         //Ouverture du sémaphore de communication avec le master
         int semaphore_rdv = getSemPrecedence();
-        int semaphore_client = creerSemMutex();
-
+        int semaphore_mutex = getSemMutex();// Un seul client à la fois
         //Prendre les sémaphores
-        semaPrendre(semaphore_rdv);
-        semaPrendre(semaphore_client);
+        semaPrendre(semaphore_mutex);        
 
         //Ouverture écriture
         data.tube_c_vers_m = openTubeWrOnly(NAME_PIPE_CLIENT_TO_MASTER);
@@ -378,12 +473,14 @@ int main(int argc, char * argv[])
         // N'hésitez pas à faire des fonctions annexes ; si la fonction main
         // ne dépassait pas une trentaine de lignes, ce serait bien.
 
-        unlinkTube(NAME_PIPE_CLIENT_TO_MASTER);
-        unlinkTube(NAME_PIPE_MASTER_TO_CLIENT);
-
+        int retClose = close(data.tube_c_vers_m);
+        myassert(retClose == 0, "Erreur lors de la fermture du tube client vers master");
+        retClose = close(data.tube_m_vers_c);
+        myassert(retClose == 0, "Erreur lors de la fermture du tube master vers client");
+        
         //Fermeture des sémaphores
-        semaVendre(semaphore_client);
         semaVendre(semaphore_rdv);
+        semaVendre(semaphore_mutex);
     }
     
     return EXIT_SUCCESS;

@@ -142,6 +142,7 @@ bool orderRequiresParameters(int order)
         case CM_ORDER_MAXIMUM:
         case CM_ORDER_SUM:
         case CM_ORDER_PRINT:
+        case CM_ORDER_HOW_MANY:
             return false;
         default:
             return true;
