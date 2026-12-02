@@ -366,7 +366,7 @@ static void sumAction(Data *data)
  ************************************************************************/
 static void insertAction(Data *data)
 {
-    TRACE3("    [worker (%d, %d) {%g}] : ordre insert\n", getpid(), getppid(), 3.14);
+    TRACE3("    [worker (%d, %d) {%g}] : ordre insert\n", getpid(), getppid(), data->elt);
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
     float eltToInsert;
@@ -613,7 +613,11 @@ int main(int argc, char * argv[])
     loop(&data);
 
     //TODO libérer les ressources : fermer les tubes, ...
-
+    //Libération des tubes restants (ceux des fils sont fermés par stopAction)
+    closeTube(data.pere_vers_worker);
+    closeTube(data.worker_vers_pere);
+    closeTube(data.worker_vers_master);
+    
     TRACE3("    [worker (%d, %d) {%g}] : fin worker\n", getpid(), getppid(), data.elt /*TODO élément*/);
     return EXIT_SUCCESS;
 }

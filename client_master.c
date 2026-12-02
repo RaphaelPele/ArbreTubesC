@@ -10,7 +10,7 @@
 #if defined HAVE_CONFIG_H
 #include "config.h"
 #endif
-
+#include <stdbool.h>
 
 #include "utils.h"
 #include "myassert.h"
@@ -25,7 +25,7 @@ int creerSemMutex() {
     //creation du mutex
 
     //creation de la cle
-    key_t cle = ftok("client_master.h", PROJ_ID_MUTEX);
+    key_t cle = ftok(SEMAPHORE_FTOK, PROJ_ID_MUTEX);
     myassert(cle != -1, "Erreur creerSemMutex : clé invalide");
 
     //creation du mutex
@@ -44,7 +44,7 @@ int creerSemMutex() {
 int creerSemPrecedence() {
     //creation de la cle
     key_t cle = ftok(SEMAPHORE_FTOK, PROJ_ID_PRECEDENCE);
-    myassert(cle != -1, "Erreur creerSemMutex : clé invalide");
+    myassert(cle != -1, "Erreur creerSemPrécédence : clé invalide");
 
     //creation du semaphore
     int semPrecedence = semget(cle, 1, IPC_CREAT | IPC_EXCL | 0641);
@@ -149,16 +149,3 @@ bool orderRequiresParameters(int order)
     }
 }
 
-//Renvoie true si la valeur de retour renvoie plusieurs informations
-bool otherReturnedValue(int result){
-    switch (result) {
-        case CM_ANSWER_HOW_MANY_OK :
-        case CM_ANSWER_MINIMUM_OK :
-        case CM_ANSWER_MAXIMUM_OK :
-        case CM_ANSWER_SUM_OK :
-
-            return true;
-        default:
-            return false;
-    }
-}

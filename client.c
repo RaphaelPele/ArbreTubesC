@@ -173,8 +173,8 @@ static void parseArgs(int argc, char * argv[], Data *data)
         data->max = strtof(argv[4], NULL);
         if (data->nb < 1)
             usage(argv[0], TK_INSERT_MANY " : nb doit être strictement positif");
-        if (data->max < data->min)
-            usage(argv[0], TK_INSERT_MANY " : max ne doit pas être inférieur à min");
+        if (!(data->max > data->min))
+            usage(argv[0], TK_INSERT_MANY " : max doit être strictement supérieur à min");
     }
     else if (data->order == CM_ORDER_LOCAL)
     {
@@ -199,7 +199,7 @@ static void parseArgs(int argc, char * argv[], Data *data)
 //TODO Une structure pour les arguments à passer à un thread (aucune variable globale autorisée)
 struct t_param_threads {
     int *count; //Compteur commun à tout les threads
-    int mutex_acces_count;
+    pthread_mutex_t mutex_acces_count;
     float valeur; //Valeur à chercher
 
     int debut;//Portion du tableau que le thread doit traiter
@@ -225,9 +225,9 @@ void *support_thread(void *p){
         }
     }
 
-    semaPrendre(param->mutex_acces_count);
+    pthread_mutex_lock(&(param->mutex_acces_count));
     *(param->count) += counter;
-    semaVendre(param->mutex_acces_count);
+    pthread_mutex_unlock(&(param->mutex_acces_count));
 
     return NULL;
 }
@@ -238,7 +238,7 @@ void lauchThreads(const Data *data)
     //TODO déclarations nécessaires : mutex, ...
     int result = 0;
     float * tab = ut_generateTab(data->nb, data->min, data->max, 0);  // cf. utils.h
-    int mutex = creerSemMutex();
+    pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
     //TODO lancement des threads
     //à l'aide de data->nbThreads
@@ -294,7 +294,7 @@ void lauchThreads(const Data *data)
         printf("=> PB ! le résultat calculé par les threads est incorrect\n");
 
     //TODO libération des ressources    
-    delMutex(mutex);
+    pthread_mutex_destroy(&mutex);
     free(tab);
 }
 
@@ -324,16 +324,23 @@ void sendData(const Data *data)
     if(orderRequiresParameters(order)){
         switch(order){
             //3 valeurs à envoyer
-            case CM_ORDER_INSERT_MANY:
-                retWrite = write(tube, &(data->nb), sizeof(int));//Nombre de valeurs à insérer
+            case CM_ORDER_INSERT_MANY: {
+                //Nombre de valeurs à insérer
+                retWrite = write(tube, &(data->nb), sizeof(int));
                 myassert(retWrite == sizeof(int), "Erreur écriture du nombre de valeurs au master");
 
-                retWrite = write(tube, &(data->min), sizeof(float));//min
-                myassert(retWrite == sizeof(float), "Erreur écriture de min au master");
+                //Génération des valeurs côté client, dans [min, max[
+                float *tab = ut_generateTab(data->nb, data->min, data->max, 0);
 
-                retWrite = write(tube, &(data->max), sizeof(float));//max
-                myassert(retWrite == sizeof(float), "Erreur écriture de max au master");
+                //Envoi des valeurs une par une
+                for (int i = 0; i < data->nb; i++) {
+                    retWrite = write(tube, &tab[i], sizeof(float));
+                    myassert(retWrite == sizeof(float), "Erreur écriture d'une valeur au master");
+                }
+
+                free(tab);
                 break;
+            }
 
             //1 valeur à envoyer
             case CM_ORDER_EXIST:

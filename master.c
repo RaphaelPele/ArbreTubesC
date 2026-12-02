@@ -444,7 +444,7 @@ int ret;
             sprintf(fils_vers_pereS, "%d", fils_vers_pere);
             sprintf(pere_vers_filsS, "%d", pere_vers_fils);
             sprintf(worker_vers_masterS, "%d", worker_vers_master);
-            sprintf(eltS, "%f", elt);
+            sprintf(eltS, "%.9g", elt);
 
             char* arguments[] = {"worker", eltS, pere_vers_filsS, fils_vers_pereS, worker_vers_masterS, NULL}; //Ordre des arguments lus par worker
             ret = execv(arguments[0], arguments);
@@ -518,39 +518,37 @@ void orderInsertMany(Data *data)
     myassert(data != NULL, "il faut l'environnement d'exécution");
 
     int nbVal;
-    float* vals;
+    float *vals;
 
-    //Lecture du nombre de valeurs a ajouter
+    //Lecture du nombre de valeurs à ajouter
     int ret = read(data->tube_c_vers_m, &nbVal, sizeof(int));
-    myassert(ret != -1, "Erreur orderInsertMany : lecture du nombre de valeurs");
+    myassert(ret == (int) sizeof(int), "Erreur orderInsertMany : lecture du nombre de valeurs");
 
     vals = malloc(sizeof(float) * nbVal);
-    myassert(vals != NULL, "Erreur OrderInsertMany : le tableau n'a pas pu être alloué"); 
+    myassert(vals != NULL, "Erreur orderInsertMany : le tableau n'a pas pu être alloué");
 
-    ret = read(data->tube_c_vers_m, vals, sizeof(float)*nbVal);
-    myassert(ret != -1, "Erreur orderManyInsert : lecture du tableau de valeurs");
-    myassert((int)sizeof(float)*nbVal == ret, "Erreur orderInsertMany : le tableau na pas pu être lu en entier");
+    //Lecture des valeurs envoyées une par une par le client
+    for (int i = 0; i < nbVal; i++) {
+        ret = read(data->tube_c_vers_m, &vals[i], sizeof(float));
+        myassert(ret == (int) sizeof(float), "Erreur orderInsertMany : lecture d'une valeur");
+    }
 
     for (int i = 0; i < nbVal; i++) {
         orderInsertAux(data, vals[i]);
 
-        //Reception de l'accusé récéption pour chaque valeur ajoutée
+        //Réception de l'accusé pour chaque valeur ajoutée
         int ack;
         ret = read(data->workers_vers_master, &ack, sizeof(int));
-        myassert(ret != -1, "Erreur orderInsert : l'accusé récéption n'a pas pu être lu");
-        myassert(ack == MW_ANSWER_INSERT, "Erreur orderInsert : l'element n'a pas été ajouté");
-
-
+        myassert(ret != -1, "Erreur orderInsertMany : l'accusé réception n'a pas pu être lu");
+        myassert(ack == MW_ANSWER_INSERT, "Erreur orderInsertMany : l'élément n'a pas été ajouté");
     }
 
-
-    //Envoi du succes de l'ajout au client
+    //Envoi du succès de l'ajout au client
     int success = CM_ANSWER_INSERT_MANY_OK;
     ret = write(data->tube_m_vers_c, &success, sizeof(int));
-    myassert(ret != -1, "Erreur orderInsert : l'accusé récéption n' pas pu être envoyé au client");
+    myassert(ret != -1, "Erreur orderInsertMany : l'accusé réception n'a pas pu être envoyé au client");
 
     free(vals);
-    
 }
 
 
