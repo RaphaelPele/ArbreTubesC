@@ -199,7 +199,7 @@ static void parseArgs(int argc, char * argv[], Data *data)
 //TODO Une structure pour les arguments à passer à un thread (aucune variable globale autorisée)
 struct t_param_threads {
     int *count; //Compteur commun à tout les threads
-    pthread_mutex_t mutex_acces_count;
+    pthread_mutex_t *mutex_acces_count;
     float valeur; //Valeur à chercher
 
     int debut;//Portion du tableau que le thread doit traiter
@@ -225,9 +225,9 @@ void *support_thread(void *p){
         }
     }
 
-    pthread_mutex_lock(&(param->mutex_acces_count));
+    pthread_mutex_lock(param->mutex_acces_count);
     *(param->count) += counter;
-    pthread_mutex_unlock(&(param->mutex_acces_count));
+    pthread_mutex_unlock(param->mutex_acces_count);
 
     return NULL;
 }
@@ -250,7 +250,7 @@ void lauchThreads(const Data *data)
     //Création des threads
     for (int i = 0; i < data->nbThreads; i++) {
         params[i].count = &result;
-        params[i].mutex_acces_count = mutex;
+        params[i].mutex_acces_count = &mutex;
         params[i].valeur = data->elt;
         params[i].tableau = tab;
         params[i].debut = i * taille_portion;
