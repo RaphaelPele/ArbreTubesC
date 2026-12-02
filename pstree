@@ -1,3 +1,0 @@
-PID=`ps ux | grep ./master | grep -v grep | awk '{print $2; }'`
-
-pstree -ap $PID
